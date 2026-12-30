@@ -430,15 +430,9 @@ class _FileInfoBuilderState extends ConsumerState<_FileInfoBuilder> {
   }
 }
 
-String _geoFileName(GeoResource type) => switch (type) {
-  GeoResource.MMDB => MMDB,
-  GeoResource.ASN => ASN,
-  GeoResource.GEOSITE => GEOSITE,
-};
-
 Future<FileInfo?> _geoFileInfo(GeoResource type) async {
   final homePath = await appPath.homeDirPath;
-  return File(join(homePath, _geoFileName(type))).getFileInfo();
+  return File(resolveGeoFilePathSync(homePath, type)).getFileInfo();
 }
 
 typedef _FileInfoQuery = ({
@@ -484,7 +478,7 @@ List<FileInfo?> _readFileInfos(_FileInfoQuery query) {
 
   return [
     for (final type in GeoResource.values)
-      read(join(query.homeDir, _geoFileName(type))),
+      read(resolveGeoFilePathSync(query.homeDir, type)),
     for (final provider in query.providers)
       read(join(query.providersDir, provider.fileName)),
     for (final id in query.scriptIds)

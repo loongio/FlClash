@@ -368,4 +368,42 @@ void main() {
 
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets(
+    'initial geo sync recognizes Concord default geoip.metadb and GeoSite.dat',
+    (tester) async {
+      final home = Directory.systemTemp.createTempSync(
+        'flclash-geo-sync-default-',
+      );
+      addTearDown(() {
+        if (home.existsSync()) home.deleteSync(recursive: true);
+      });
+      await useAppPaths(home);
+      await mockPreferences({});
+
+      final mocks = coreMocks();
+      when(() => mocks.api.updateGeo(any())).thenAnswer((_) async {});
+      final container = await _pumpGeoResourceAction(tester, mocks.controller);
+      container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
+      final action = container.read(geoResourceActionProvider.notifier);
+
+      await action.ensureInitialGeoRulesUpdated();
+
+      final homePath = await appPath.homeDirPath;
+      Directory(homePath).createSync(recursive: true);
+      File(join(homePath, 'geoip.metadb')).writeAsBytesSync([1, 2, 3]);
+      File(join(homePath, 'GeoSite.dat')).writeAsBytesSync([1, 2, 3]);
+
+      await tester.runAsync(() async {
+        action.handleCoreUpdate('MMDB', ResourcePhase.updated, '');
+        action.handleCoreUpdate('GEOSITE', ResourcePhase.updated, '');
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+
+      expect(await preferences.getShareLinkFullRulesUpdated(), isTrue);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 }

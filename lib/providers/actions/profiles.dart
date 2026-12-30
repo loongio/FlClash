@@ -497,8 +497,8 @@ class ProfilesAction extends _$ProfilesAction {
 
   Future<bool> hasFullGeoFiles() async {
     final homePath = await appPath.homeDirPath;
-    for (final name in [MMDB, GEOSITE]) {
-      final file = File(join(homePath, name));
+    for (final type in const [GeoResource.MMDB, GeoResource.GEOSITE]) {
+      final file = File(resolveGeoFilePathSync(homePath, type));
       if (!await file.exists() || await file.length() <= 0) {
         return false;
       }

@@ -7,6 +7,7 @@ import 'package:fl_clash/common/future.dart';
 import 'package:fl_clash/common/release_asset.dart';
 import 'package:fl_clash/common/snowflake.dart';
 import 'package:fl_clash/common/system.dart';
+import 'package:fl_clash/enum/enum.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
@@ -221,4 +222,40 @@ String getBackupFileName() {
 
 String get logFileName {
   return '${appName}_${DateTime.now().show}.log';
+}
+
+List<String> geoResourceCandidates(GeoResource type) => switch (type) {
+  GeoResource.MMDB => const ['Country.mmdb', 'geoip.db', 'geoip.metadb', MMDB],
+  GeoResource.ASN => const [ASN],
+  GeoResource.GEOSITE => const ['GeoSite.dat', GEOSITE],
+};
+
+String geoResourceDefaultName(GeoResource type) => switch (type) {
+  GeoResource.MMDB => 'geoip.metadb',
+  GeoResource.ASN => ASN,
+  GeoResource.GEOSITE => 'GeoSite.dat',
+};
+
+String resolveGeoFilePathSync(String homeDir, GeoResource type) {
+  final dir = Directory(homeDir);
+  if (dir.existsSync()) {
+    try {
+      final names = <String>[
+        for (final entity in dir.listSync(followLinks: false))
+          if (entity is! Directory) basename(entity.path),
+      ]..sort();
+      final candidates = geoResourceCandidates(
+        type,
+      ).map((name) => name.toLowerCase()).toList(growable: false);
+      for (final name in names) {
+        final lower = name.toLowerCase();
+        if (candidates.contains(lower)) {
+          return join(homeDir, name);
+        }
+      }
+    } on FileSystemException {
+      // Fall back to Concord's default filename if listing fails.
+    }
+  }
+  return join(homeDir, geoResourceDefaultName(type));
 }
