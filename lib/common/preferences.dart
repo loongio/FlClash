@@ -187,6 +187,30 @@ class Preferences {
     await sharedPreferencesIns?.setString(bootRecordKey, json.encode(record));
   }
 
+  Future<int?> getShareLinkProfileId() async {
+    final sharedPreferencesIns = await _store.value;
+    return sharedPreferencesIns?.getInt(shareLinkProfileIdKey);
+  }
+
+  Future<void> setShareLinkProfileId(int? id) async {
+    final sharedPreferencesIns = await _store.value;
+    if (id == null) {
+      await sharedPreferencesIns?.remove(shareLinkProfileIdKey);
+      return;
+    }
+    await sharedPreferencesIns?.setInt(shareLinkProfileIdKey, id);
+  }
+
+  Future<bool> getShareLinkFullRulesUpdated() async {
+    final sharedPreferencesIns = await _store.value;
+    return sharedPreferencesIns?.getBool(shareLinkFullRulesUpdatedKey) ?? false;
+  }
+
+  Future<void> setShareLinkFullRulesUpdated(bool updated) async {
+    final sharedPreferencesIns = await _store.value;
+    await sharedPreferencesIns?.setBool(shareLinkFullRulesUpdatedKey, updated);
+  }
+
   Future<void> clearPreferences() async {
     final sharedPreferencesIns = await _store.value;
     await sharedPreferencesIns?.clear();

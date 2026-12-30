@@ -141,6 +141,15 @@ class _CoreContainerState extends ConsumerState<CoreManager> {
       }
       _syncUsage();
     }, fireImmediately: true);
+    ref.listenManual(runTimeProvider, (prev, next) {
+      if (prev == null && next != null) {
+        unawaited(
+          ref
+              .read(geoResourceActionProvider.notifier)
+              .ensureInitialGeoRulesUpdated(),
+        );
+      }
+    });
   }
 
   /// The Android service takes by its own clock, so the app runs no timer

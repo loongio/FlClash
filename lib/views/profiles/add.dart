@@ -142,6 +142,15 @@ class AddProfileMenu extends ConsumerWidget {
             label: appLocalizations.link,
             onPressed: () => _toAdd(context, ref),
           ),
+          PopupMenuItem(
+            glyph: AppGlyphs.paste,
+            label: appLocalizations.clipboardImport,
+            onPressed: () => unawaited(
+              ref
+                  .read(profilesActionProvider.notifier)
+                  .addProfileFromClipboard(),
+            ),
+          ),
           if (system.isTV)
             PopupMenuItem(
               glyph: AppGlyphs.devices,

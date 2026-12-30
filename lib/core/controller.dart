@@ -46,15 +46,22 @@ extension type CoreController._(CoreBackend _backend) implements CoreBackend {
           continue;
         }
         final asset = 'assets/data/$geoFileName';
-        // rootBundle inflates the asset on the platform thread, which Android
-        // shares with the UI: the files stall frames for over 100 ms.
-        if (app case final app?) {
-          await app.extractAsset(asset, geoFile.path);
-          continue;
+        try {
+          // rootBundle inflates the asset on the platform thread, which Android
+          // shares with the UI: the files stall frames for over 100 ms.
+          if (app case final app?) {
+            await app.extractAsset(asset, geoFile.path);
+            continue;
+          }
+          final data = await rootBundle.load(asset);
+          final List<int> bytes = data.buffer.asUint8List();
+          await geoFile.writeAsBytes(bytes, flush: true);
+        } catch (e) {
+          commonPrint.log(
+            'Geo asset $geoFileName not bundled, skipping initial extract: $e',
+            logLevel: LogLevel.debug,
+          );
         }
-        final data = await rootBundle.load(asset);
-        final List<int> bytes = data.buffer.asUint8List();
-        await geoFile.writeAsBytes(bytes, flush: true);
       }
     } catch (e) {
       commonPrint.log(

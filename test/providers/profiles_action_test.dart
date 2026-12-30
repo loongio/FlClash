@@ -18,6 +18,7 @@ import 'package:yaml/yaml.dart';
 
 import '../helpers/app_paths.dart';
 import '../helpers/core_mocks.dart';
+import '../helpers/preferences.dart';
 import '../helpers/test_app.dart';
 import '../helpers/test_profiles.dart';
 
@@ -38,7 +39,8 @@ void main() {
     if (home.existsSync()) home.deleteSync(recursive: true);
   });
 
-  setUp(() {
+  setUp(() async {
+    await mockPreferences({});
     mocks = coreMocks();
     when(
       () => mocks.api.checkFile(),
@@ -79,25 +81,44 @@ void main() {
   }
 
   group('addProfileFromLink with a share link', () {
-    test('saves a file profile named after the proxy it holds', () async {
-      const link = 'vless://id@hk.example.com:443#HK';
-      decodesTo(link, [
-        {'name': 'HK', 'type': 'vless', 'server': 'hk.example.com'},
-      ]);
+    test(
+      'saves a default share-link profile with rules and appends subsequent links',
+      () async {
+        const link1 = 'vless://id@hk.example.com:443#HK';
+        const link2 = 'hy2://pass@jp.example.com:443#JP';
+        decodesTo(link1, [
+          {'name': 'HK', 'type': 'vless', 'server': 'hk.example.com'},
+        ]);
+        decodesTo(link2, [
+          {'name': 'JP', 'type': 'hy2', 'server': 'jp.example.com'},
+        ]);
 
-      await container
-          .read(profilesActionProvider.notifier)
-          .addProfileFromLink(link);
+        await container
+            .read(profilesActionProvider.notifier)
+            .addProfileFromLink(link1);
 
-      final profile = container.read(profilesProvider).single;
-      expect(profile.type, ProfileType.file);
-      expect(profile.url, isEmpty);
-      expect(profile.label, 'HK');
-      expect(await savedProxies(profile), [
-        {'name': 'HK', 'type': 'vless', 'server': 'hk.example.com'},
-      ]);
-      verify(() => mocks.api.checkFile()).called(1);
-    });
+        expect(container.read(profilesProvider).length, 1);
+        var profile = container.read(profilesProvider).single;
+        expect(profile.type, ProfileType.file);
+        expect(profile.url, isEmpty);
+        expect(profile.label, shareLinkDefaultProfileLabel);
+        expect(await savedProxies(profile), [
+          {'name': 'HK', 'type': 'vless', 'server': 'hk.example.com'},
+        ]);
+
+        await container
+            .read(profilesActionProvider.notifier)
+            .addProfileFromLink(link2);
+
+        expect(container.read(profilesProvider).length, 1);
+        profile = container.read(profilesProvider).single;
+        expect(await savedProxies(profile), [
+          {'name': 'HK', 'type': 'vless', 'server': 'hk.example.com'},
+          {'name': 'JP', 'type': 'hy2', 'server': 'jp.example.com'},
+        ]);
+        verify(() => mocks.api.checkFile()).called(2);
+      },
+    );
 
     test('names an unnamed proxy after its server', () async {
       const link = 'ss://YWVzLTEyOC1nY206cGFzcw@ss.example.com:8388';
@@ -175,10 +196,7 @@ void main() {
 
       final profile = container.read(profilesProvider).single;
       expect(profile.type, ProfileType.file);
-      expect(
-        profile.label,
-        currentAppLocalizations.proxiesProfileLabel('HK', 3),
-      );
+      expect(profile.label, shareLinkDefaultProfileLabel);
       expect(
         [for (final proxy in await savedProxies(profile)) proxy['name']],
         ['HK', 'HK-01', 'ss.example.com'],

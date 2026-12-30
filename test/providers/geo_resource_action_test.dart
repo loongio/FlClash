@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/enum/enum.dart';
@@ -11,9 +13,12 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:path/path.dart' show join;
 
+import '../helpers/app_paths.dart';
 import '../helpers/core_mocks.dart';
 import '../helpers/glyph_finders.dart';
+import '../helpers/preferences.dart';
 import '../helpers/test_app.dart';
 
 Future<ProviderContainer> _pumpGeoResourceAction(
@@ -320,6 +325,46 @@ void main() {
       find.text(currentAppLocalizations.geoUpdated(GeoResource.MMDB.name)),
       findsNothing,
     );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('initial geo sync updates once and does not repeat', (
+    tester,
+  ) async {
+    final home = Directory.systemTemp.createTempSync('flclash-geo-sync-');
+    addTearDown(() {
+      if (home.existsSync()) home.deleteSync(recursive: true);
+    });
+    await useAppPaths(home);
+    await mockPreferences({});
+
+    final mocks = coreMocks();
+    when(() => mocks.api.updateGeo(any())).thenAnswer((_) async {});
+    final container = await _pumpGeoResourceAction(tester, mocks.controller);
+    container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
+    final action = container.read(geoResourceActionProvider.notifier);
+
+    await action.ensureInitialGeoRulesUpdated();
+    verify(() => mocks.api.updateGeo('MMDB')).called(1);
+    verify(() => mocks.api.updateGeo('GEOSITE')).called(1);
+
+    final homePath = await appPath.homeDirPath;
+    Directory(homePath).createSync(recursive: true);
+    File(join(homePath, MMDB)).writeAsBytesSync([1, 2, 3]);
+    File(join(homePath, GEOSITE)).writeAsBytesSync([1, 2, 3]);
+
+    await tester.runAsync(() async {
+      action.handleCoreUpdate('MMDB', ResourcePhase.updated, '');
+      action.handleCoreUpdate('GEOSITE', ResourcePhase.unchanged, '');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pump();
+
+    expect(await preferences.getShareLinkFullRulesUpdated(), isTrue);
+
+    await action.ensureInitialGeoRulesUpdated();
+    verifyNoMoreInteractions(mocks.api);
 
     await tester.pumpWidget(const SizedBox.shrink());
   });

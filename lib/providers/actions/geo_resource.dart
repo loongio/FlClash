@@ -5,6 +5,8 @@ class GeoResourceAction extends _$GeoResourceAction {
   /// Whether each manual update announces a success; a failure always shows.
   final _manualUpdates = <GeoResource, bool>{};
   final _operations = <GeoResource, int>{};
+  final _initialPending = <GeoResource>{};
+  bool _initialSyncInProgress = false;
 
   CoreController get _core => ref.read(coreHandlerProvider);
 
@@ -14,6 +16,8 @@ class GeoResourceAction extends _$GeoResourceAction {
       if (next != CoreStatus.connected) {
         _manualUpdates.clear();
         _operations.clear();
+        _initialPending.clear();
+        _initialSyncInProgress = false;
       }
     });
   }
@@ -89,6 +93,53 @@ class GeoResourceAction extends _$GeoResourceAction {
       _startUpdating(geoResource);
     } else {
       _stopUpdating(geoResource);
+      _onInitialGeoSettled(geoResource, phase);
+    }
+  }
+
+  Future<void> ensureInitialGeoRulesUpdated() async {
+    if (_initialSyncInProgress) return;
+    if (await preferences.getShareLinkFullRulesUpdated()) return;
+    if (ref.read(coreStatusProvider) != CoreStatus.connected) return;
+    _initialSyncInProgress = true;
+    _initialPending
+      ..clear()
+      ..addAll(const [GeoResource.MMDB, GeoResource.GEOSITE]);
+    try {
+      for (final resource in const [GeoResource.MMDB, GeoResource.GEOSITE]) {
+        if (!_operations.containsKey(resource)) {
+          await updateGeoResource(resource, announceSuccess: false);
+        }
+      }
+    } catch (_) {
+      _initialPending.clear();
+      _initialSyncInProgress = false;
+    }
+  }
+
+  void _onInitialGeoSettled(GeoResource geoResource, ResourcePhase phase) {
+    if (!_initialSyncInProgress || !_initialPending.remove(geoResource)) {
+      return;
+    }
+    if (phase == ResourcePhase.failed) {
+      _initialPending.clear();
+      _initialSyncInProgress = false;
+      return;
+    }
+    if (_initialPending.isNotEmpty) return;
+    unawaited(_finalizeInitialGeoSync());
+  }
+
+  Future<void> _finalizeInitialGeoSync() async {
+    try {
+      final profiles = ref.read(profilesActionProvider.notifier);
+      if (!await profiles.hasFullGeoFiles()) {
+        return;
+      }
+      await preferences.setShareLinkFullRulesUpdated(true);
+      await profiles.upgradeShareLinkProfileToFullRules();
+    } finally {
+      _initialSyncInProgress = false;
     }
   }
 

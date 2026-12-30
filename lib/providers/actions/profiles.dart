@@ -419,7 +419,7 @@ class ProfilesAction extends _$ProfilesAction {
     final profile = await globalState.loadingRun(
       tag: LoadingTag.profiles,
       () => link.isShareLink
-          ? _fromShareLinks(Profile.normal(label: label), [link])
+          ? _fromShareLinks([link], label: label)
           : _withAgeSecretKey(
               Profile.normal(
                 label: label,
@@ -453,11 +453,28 @@ class ProfilesAction extends _$ProfilesAction {
       (item) async => putProfile(
         await (item.shareLinks.isEmpty
             ? _download(item.profile)
-            : _fromShareLinks(item.profile, item.shareLinks)),
+            : _fromShareLinks(item.shareLinks)),
       ),
       concurrency: maxConcurrentImports,
       tag: LoadingTag.profiles,
     );
+  }
+
+  Future<void> addProfileFromClipboard() async {
+    final links = await globalState.safeRun(() async {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      final parsed = parseClipboardLinks(data?.text ?? '');
+      if (parsed.isEmpty) {
+        throw MessageException(currentAppLocalizations.invalidLinkTip);
+      }
+      return parsed;
+    });
+    if (links == null || links.isEmpty) return;
+    if (links.length == 1) {
+      await addProfileFromLink(links.single);
+    } else {
+      await addProfilesFromLinks(links);
+    }
   }
 
   Future<Profile> _download(Profile profile) =>
@@ -478,11 +495,21 @@ class ProfilesAction extends _$ProfilesAction {
     }
   }
 
-  Future<Profile> _fromShareLinks(Profile profile, List<String> links) async {
+  Future<bool> hasFullGeoFiles() async {
+    final homePath = await appPath.homeDirPath;
+    for (final name in [MMDB, GEOSITE]) {
+      final file = File(join(homePath, name));
+      if (!await file.exists() || await file.length() <= 0) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  Future<Profile> _fromShareLinks(List<String> links, {String? label}) async {
     final appLocalizations = currentAppLocalizations;
     final decoded = await _core.decodeShareLinks(links);
-    final taken = {...reservedCustomProxyNames};
-    final proxies = <Map<String, dynamic>>[];
+    final rawProxies = <Map<String, dynamic>>[];
     for (final (index, definitions) in decoded.indexed) {
       if (definitions.isEmpty) {
         throw MessageException(
@@ -491,22 +518,82 @@ class ProfilesAction extends _$ProfilesAction {
               : appLocalizations.shareLinkUnreadable(links[index]),
         );
       }
-      for (final definition in definitions) {
-        final name = freeProxyName(linkProxyName(definition), taken);
-        proxies.add({...definition, 'name': name});
+      rawProxies.addAll(definitions);
+    }
+
+    final fullRulesReady = await hasFullGeoFiles();
+    final existingId = await preferences.getShareLinkProfileId();
+    final existingProfile = ref.read(profilesProvider).getProfile(existingId);
+    if (existingProfile != null) {
+      final file = await existingProfile.file;
+      if (await file.exists()) {
+        final loaded = loadPlainYaml(await file.readAsString());
+        if (loaded is Map<String, dynamic>) {
+          final merged = mergeShareLinkProxies(
+            loaded,
+            rawProxies,
+            fullRulesReady: fullRulesReady,
+          );
+          final yamlText = await encodeYamlTask(merged);
+          final saved = await existingProfile.saveFile(
+            utf8.encode(yamlText),
+            validate: (path, _) => _core.validateConfig(path),
+          );
+          if (saved.id == ref.read(currentProfileIdProvider)) {
+            ref
+                .read(setupActionProvider.notifier)
+                .applyProfileDebounce(silence: true);
+          }
+          return saved;
+        }
       }
     }
-    final first = proxies.first['name'] as String;
-    final label = proxies.length == 1
-        ? first
-        : appLocalizations.proxiesProfileLabel(first, proxies.length);
-    final config = await encodeYamlTask({'proxies': proxies});
-    return profile
-        .copyWith(label: profile.label.takeFirstValid([label]))
-        .saveFile(
-          utf8.encode(config),
-          validate: (path, _) => _core.validateConfig(path),
-        );
+
+    final taken = {...reservedCustomProxyNames};
+    final proxies = <Map<String, dynamic>>[
+      for (final definition in rawProxies)
+        {
+          ...definition,
+          'name': freeProxyName(linkProxyName(definition), taken),
+        },
+    ];
+    final configMap = buildShareLinkProfileConfig(
+      proxies: proxies,
+      fullRulesReady: fullRulesReady,
+    );
+    final yamlText = await encodeYamlTask(configMap);
+    final profile = Profile.normal(
+      label: label.takeFirstValid([shareLinkDefaultProfileLabel]),
+    );
+    final saved = await profile.saveFile(
+      utf8.encode(yamlText),
+      validate: (path, _) => _core.validateConfig(path),
+    );
+    await preferences.setShareLinkProfileId(saved.id);
+    return saved;
+  }
+
+  Future<void> upgradeShareLinkProfileToFullRules() async {
+    final existingId = await preferences.getShareLinkProfileId();
+    if (existingId == null) return;
+    final existingProfile = ref.read(profilesProvider).getProfile(existingId);
+    if (existingProfile == null) return;
+    final file = await existingProfile.file;
+    if (!await file.exists()) return;
+    final loaded = loadPlainYaml(await file.readAsString());
+    if (loaded is! Map<String, dynamic>) return;
+    final upgraded = upgradeShareLinkConfigToFullRules(loaded);
+    final yamlText = await encodeYamlTask(upgraded);
+    final saved = await existingProfile.saveFile(
+      utf8.encode(yamlText),
+      validate: (path, _) => _core.validateConfig(path),
+    );
+    putProfile(saved);
+    if (saved.id == ref.read(currentProfileIdProvider)) {
+      ref
+          .read(setupActionProvider.notifier)
+          .applyProfileDebounce(silence: true);
+    }
   }
 
   Future<void> addProfileFormQrCode() async {
